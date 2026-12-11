@@ -1,4 +1,4 @@
-"""This module is made to parse osc metadata file version 2"""
+"""This module parses OSC metadata files with versioned sensor aliases."""
 from typing import Optional, Dict, List, Tuple, Type
 
 from common.models import SensorItem, PhotoMetadata, ExifParameters, Attitude, Acceleration
@@ -27,7 +27,7 @@ class MetadataParser(BaseParser):
 
     def format_version(self) -> Optional[str]:
         """According to the documentation the version is found in the first line
-        eg. METADATA:2.0"""
+        eg. METADATA:2.1"""
         if self._metadata_version is not None:
             return self._metadata_version
 
@@ -38,7 +38,7 @@ class MetadataParser(BaseParser):
         if len(header_elements) != 2:
             return None
 
-        return header_elements[1]
+        return header_elements[1].strip()
 
     def next_item_with_class(self, item_class: Type[SensorItem]) -> Optional[SensorItem]:
         """this method returns the next item found in the current metadata file
@@ -86,14 +86,17 @@ class MetadataParser(BaseParser):
         with self._storage.open(self.file_path) as metadata_file:
             metadata_file.seek(self._data_pointer)
             line = metadata_file.readline()
-            if "END" in line:
-                return None
-            timestamp, alias, item_data = self._timestamp_alias_data_from_row(line)
-            definition = self._alias_definitions[alias]
-            parser = definition.parsers[0]
-            self._data_pointer = metadata_file.tell()
+            while line and line.strip() != "END":
+                timestamp, alias, item_data = self._timestamp_alias_data_from_row(line)
+                definition = self._alias_definitions.get(alias)
+                if definition is not None:
+                    self._data_pointer = metadata_file.tell()
+                    parser = definition.parsers[0]
+                    return parser.parse(item_data, timestamp)
+                line = metadata_file.readline()
 
-            return parser.parse(item_data, timestamp)
+            self._data_pointer = metadata_file.tell()
+            return None
 
     @classmethod
     def compatible_sensors(cls):
@@ -101,16 +104,21 @@ class MetadataParser(BaseParser):
                 Gravity, OSCDevice, DeviceMotion, CameraParameters, ExifParameters]
 
     def items(self) -> List[SensorItem]:
-        """this method returns all metadata items found in the current metadata file"""
+        """Return supported metadata items found in the current metadata file."""
         with self._storage.open(self.file_path) as metadata_file:
             metadata_file.seek(self._body_pointer)
             item_instances = []
             for line in metadata_file:
+                if line.strip() == "END":
+                    break
                 timestamp, alias, item_data = self._timestamp_alias_data_from_row(line)
-                definition = self._alias_definitions[alias]
+                definition = self._alias_definitions.get(alias)
+                if definition is None:
+                    continue
                 row_parser = definition.parsers[0]
                 item_instance = row_parser.parse(item_data, timestamp)
-                item_instances.append(item_instance)
+                if item_instance is not None:
+                    item_instances.append(item_instance)
             return item_instances
 
     def serialize(self):
@@ -135,7 +143,8 @@ class MetadataParser(BaseParser):
                     return
 
                 definition = SensorItemDefinition.definition_from_row(line)
-                self._alias_definitions[definition.alias] = definition
+                if definition is not None:
+                    self._alias_definitions[definition.alias] = definition
                 line = metadata_file.readline()
 
             self._body_pointer = metadata_file.tell()
@@ -539,8 +548,7 @@ def metadata_parser(file_path, storage: Storage) -> MetadataParser:
     """this method will return a valid metadata parser"""
     with storage.open(file_path) as metadata_file:
         header_line = metadata_file.readline()
-        if "METADATA:2.0" in header_line:
-            # parse this file with MetadataV2 parser
+        if header_line.startswith("METADATA:2."):
             return MetadataParser(file_path, storage)
         # fallback on MetadataParserLegacy
         return MetadataParserLegacy(file_path, storage)

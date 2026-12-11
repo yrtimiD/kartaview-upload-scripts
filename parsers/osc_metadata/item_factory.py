@@ -1,4 +1,4 @@
-"""this file contains all item parsers for Metadata2.0"""
+"""This module contains parsers for versioned OSC metadata sensor items."""
 from typing import List, Optional
 
 from common.models import SensorItem, PhotoMetadata, GPS, Acceleration, Compass, OBD, Pressure
@@ -7,7 +7,7 @@ from common.models import CameraParameters, ExifParameters, CameraProjection
 
 
 class ItemParser:
-    """ItemParser is a parser class that can parse a Metadata2.0 row and return a SensorItem"""
+    """Parse a versioned OSC metadata row into a SensorItem."""
 
     # pylint: disable=R0913
     def __init__(self, version: int,
@@ -70,7 +70,7 @@ class ItemParser:
 
 
 class SensorItemDefinition:
-    """SensorItemDefinition is a model class for the Metadata2.0 header rows"""
+    """Represent a versioned OSC metadata header definition."""
     def __init__(self):
         self.alias = None
         self.item_name = None
